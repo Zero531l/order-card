@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>订单卡片生成器</title>
+  <style>
+    :root { --border:#e5e7eb; --muted:#6b7280; }
+    body { font-family: -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,"PingFang SC","Microsoft YaHei",sans-serif;
+      margin: 0; background:#fafafa; color:#111827; }
+    header { padding:16px 18px; background:#fff; border-bottom:1px solid var(--border); }
+    header h1{ margin:0; font-size:18px; }
+    .wrap{ display:grid; grid-template-columns: 460px 1fr; gap:14px; padding:14px; }
+    @media (max-width: 980px){ .wrap{ grid-template-columns:1fr; } }
+    .card{ background:#fff; border:1px solid var(--border); border-radius:12px; padding:14px; }
+    label{ font-size:13px; color:var(--muted); }
+    input[type="text"], textarea{ width:100%; padding:10px 12px; border:1px solid var(--border); border-radius:10px; font-size:14px; margin-top:4px;}
+    textarea{ min-height: 90px; }
+    .section-title{ margin:14px 0 8px; font-weight:700; font-size:14px; }
+    .group{ border:1px dashed var(--border); border-radius:12px; padding:10px; margin-top:10px;}
+    .group h3{ margin:0 0 8px; font-size:13px;}
+    .item{ display:flex; align-items:center; gap:8px; padding:6px 0; }
+    .qty{ width:70px; }
+    .btns{ display:flex; gap:10px; flex-wrap:wrap; margin-top:12px; }
+    button{ border:1px solid var(--border); background:#111827; color:#fff; padding:10px 12px; border-radius:10px; cursor:pointer; font-size:14px; }
+    button.secondary{ background:#fff; color:#111827; }
+    .muted{ color:var(--muted); font-size:12px; line-height:1.45; margin-top:10px;}
+    .preview{ white-space: pre-wrap; font-size:13.5px; line-height:1.6; }
+
+    @media print {
+      header, .left { display:none !important; }
+      .wrap { grid-template-columns: 1fr; padding:0; }
+      .card { border:none; border-radius:0; padding:18px; }
+    }
+  </style>
+</head>
+<body>
+<header>
+  <h1>订单卡片 / 拣货单生成器</h1>
+</header>
+
+<div class="wrap">
+  <div class="left card">
+    <div class="section-title">客户信息</div>
+    <label>客户名字</label>
+    <input id="customer" type="text" placeholder="例如：Anthony" />
+
+    <label>订单号（可选）</label>
+    <input id="orderNo" type="text" placeholder="例如：TT-2026-001" />
+
+    <label>客户备注（口味/要求等）</label>
+    <textarea id="notes" placeholder="例如：奶茶 Lychee + Matcha，拉面不要太辣"></textarea>
+
+    <div class="section-title">客户购买商品（用于拣货）</div>
+    <div id="groups"></div>
+
+    <div class="btns">
+      <button id="btnGen">生成卡片</button>
+      <button class="secondary" id="btnCopy">复制文字</button>
+      <button class="secondary" id="btnPrint">打印/PDF</button>
+      <button class="secondary" id="btnClear">清空</button>
+    </div>
+    <p class="muted" id="status"></p>
+  </div>
+
+  <div class="card">
+    <div class="section-title">卡片预览</div>
+    <div id="preview" class="preview"></div>
+  </div>
+</div>
+
+<script>
+const PRODUCT_GROUPS = [
+  {
+    groupName: "奶茶 / Boba",
+    items: [
+      { id:"boba_bundle", name:"Boba Milk Tea Bundle", tags:["boba"] },
+      { id:"boba_pearl", name:"Boba Pearls", tags:["boba"] },
+      { id:"boba_lychee", name:"Milk Tea Flavor: Lychee", tags:["boba"] },
+      { id:"boba_matcha", name:"Milk Tea Flavor: Matcha", tags:["boba"] },
+      { id:"boba_black_sugar", name:"Milk Tea Flavor: Black Sugar", tags:["boba"] }
+    ]
+  },
+  {
+    groupName: "拉面 / Ramen",
+    items: [
+      { id:"ramen_pack", name:"Ramen Pack", tags:["ramen"] },
+      { id:"ramen_egg", name:"Ramen Eggs (Ready-to-eat)", tags:["ramen"] }
+    ]
+  },
+  {
+    groupName: "零食 / Snacks",
+    items: [
+      { id:"dubai_choco", name:"Dubai Chocolate (Bonus)", tags:["snack"] },
+      { id:"lays_hot", name:"Lay’s Hot Ramen Chips", tags:["snack"] },
+      { id:"dorito_steak", name:"Dorito Garlic Steak", tags:["snack"] }
+    ]
+  }
+];
+
+const BOBA_INSTRUCTIONS = `🧋 How to Make Boba Milk Tea
+1. Add boba + water, microwave 2.5 min
+2. Add milk tea powder
+3. Add 180ml milk or water
+4. Shake or stir
+5. Add ice & enjoy!`;
+
+const RAMEN_INSTRUCTIONS = `🍜 How to Cook Ramen
+1. Boil 500ml water
+2. Cook noodles 3 min
+3. Add seasoning
+4. Stir well
+The ramen eggs are ready-to-eat!`;
+
+const COMMON_FOOTER = `Thank you for your support 💛
+All products are within shelf life and safe to enjoy.
+With love,
+SUREALBOX TEAM`;
+
+function renderGroups(){
+  const container = document.getElementById("groups");
+  PRODUCT_GROUPS.forEach(g => {
+    const div = document.createElement("div");
+    div.className = "group";
+    div.innerHTML = `<h3>${g.groupName}</h3>`;
+    g.items.forEach(it=>{
+      div.innerHTML += `
+        <div class="item">
+          <input type="checkbox" data-id="${it.id}" />
+          <div style="flex:1">${it.name}</div>
+          <input class="qty" type="text" placeholder="Qty" data-qty="${it.id}" />
+        </div>`;
+    });
+    container.appendChild(div);
+  });
+}
+
+function buildText(){
+  const name = customer.value.trim();
+  const orderNo = orderNoInput.value.trim();
+  const notes = notesInput.value.trim();
+
+  let hasBoba=false, hasRamen=false;
+  const items = [];
+
+  PRODUCT_GROUPS.forEach(g=>{
+    g.items.forEach(it=>{
+      const cb = document.querySelector(`[data-id="${it.id}"]`);
+      const qty = document.querySelector(`[data-qty="${it.id}"]`).value;
+      if(cb.checked){
+        items.push(`${it.name} x${qty||1}`);
+        if(it.tags.includes("boba")) hasBoba=true;
+        if(it.tags.includes("ramen")) hasRamen=true;
+      }
+    });
+  });
+
+  let text = `Thank you so much for your purchase!\n`;
+  if(orderNo) text += `Order: ${orderNo}\n`;
+  text += "\nPacking List:\n";
+  items.forEach((it,i)=> text += `${i+1}. ${it}\n`);
+
+  if(notes) text += `\nNotes:\n${notes}\n`;
+  if(hasBoba) text += `\n${BOBA_INSTRUCTIONS}\n`;
+  if(hasRamen) text += `\n${RAMEN_INSTRUCTIONS}\n`;
+
+  text += `\n${COMMON_FOOTER}\n`;
+  if(name) text += `\nTO ${name.toUpperCase()}`;
+
+  return text;
+}
+
+const preview = document.getElementById("preview");
+const customer = document.getElementById("customer");
+const orderNoInput = document.getElementById("orderNo");
+const notesInput = document.getElementById("notes");
+
+document.getElementById("btnGen").onclick=()=>preview.textContent=buildText();
+document.getElementById("btnCopy").onclick=()=>navigator.clipboard.writeText(preview.textContent);
+document.getElementById("btnPrint").onclick=()=>window.print();
+document.getElementById("btnClear").onclick=()=>{
+  document.querySelectorAll("input").forEach(i=>i.value="");
+  document.querySelectorAll("input[type=checkbox]").forEach(i=>i.checked=false);
+  preview.textContent="";
+};
+
+renderGroups();
+</script>
+</body>
+</html>
